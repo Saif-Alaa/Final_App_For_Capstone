@@ -2,6 +2,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+const Color _bgColor = Color(0xFF050505);
+const Color _cardBg = Color(0xFF0F0F0F);
+const Color _accentGreen = Color(0xFF67F9AD);
+
 class BookingPage extends StatefulWidget {
   final Map court;
   final String userId;
@@ -79,23 +83,37 @@ class _BookingPageState extends State<BookingPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Book Court")),
+      backgroundColor: _bgColor,
+      appBar: AppBar(
+        backgroundColor: _bgColor,
+        title: const Text("Book Court",
+            style: TextStyle(color: Colors.white)),
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
 
             Text(
               widget.court["Name"],
               style: const TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.bold),
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white),
             ),
 
             const SizedBox(height: 20),
 
-            // الأيام
+            const Text("Select Day",
+                style: TextStyle(
+                    color: Colors.grey,
+                    fontWeight: FontWeight.bold)),
+
+            const SizedBox(height: 12),
+
             SizedBox(
-              height: 80,
+              height: 90,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 itemCount: _days.length,
@@ -105,18 +123,33 @@ class _BookingPageState extends State<BookingPage> {
 
                   return GestureDetector(
                     onTap: () => setState(() => _selectedDayIndex = index),
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
                       width: 70,
-                      margin: const EdgeInsets.all(6),
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
                       decoration: BoxDecoration(
-                        color: isSelected ? Colors.green : Colors.grey[900],
-                        borderRadius: BorderRadius.circular(12),
+                        color: isSelected ? _accentGreen : _cardBg,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Center(
-                        child: Text(
-                          "${date.day}",
-                          style: const TextStyle(color: Colors.white),
-                        ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            _getDayName(date.weekday),
+                            style: TextStyle(
+                                color: isSelected
+                                    ? Colors.black
+                                    : Colors.grey),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            date.day.toString(),
+                            style: TextStyle(
+                                color: isSelected
+                                    ? Colors.black
+                                    : Colors.white),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -126,31 +159,66 @@ class _BookingPageState extends State<BookingPage> {
 
             const SizedBox(height: 20),
 
-            // من ساعة
-            DropdownButton<int>(
-              value: _fromHour,
-              items: _hours
-                  .map((h) => DropdownMenuItem(
-                        value: h,
-                        child: Text(formatHour(h)),
-                      ))
-                  .toList(),
-              onChanged: (v) => setState(() => _fromHour = v!),
+            const Text("Select Time",
+                style: TextStyle(
+                    color: Colors.grey,
+                    fontWeight: FontWeight.bold)),
+
+            const SizedBox(height: 12),
+
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: _cardBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: DropdownButton<int>(
+                dropdownColor: _cardBg,
+                value: _fromHour,
+                isExpanded: true,
+                underline: const SizedBox(),
+                items: _hours
+                    .map((h) => DropdownMenuItem(
+                          value: h,
+                          child: Text(
+                            "From ${formatHour(h)}",
+                            style:
+                                const TextStyle(color: Colors.white),
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (v) => setState(() => _fromHour = v!),
+              ),
             ),
 
-            // إلى ساعة
-            DropdownButton<int>(
-              value: _toHour,
-              items: _hours
-                  .map((h) => DropdownMenuItem(
-                        value: h,
-                        child: Text(formatHour(h)),
-                      ))
-                  .toList(),
-              onChanged: (v) => setState(() => _toHour = v!),
+            const SizedBox(height: 12),
+
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: _cardBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: DropdownButton<int>(
+                dropdownColor: _cardBg,
+                value: _toHour,
+                isExpanded: true,
+                underline: const SizedBox(),
+                items: _hours
+                    .map((h) => DropdownMenuItem(
+                          value: h,
+                          child: Text(
+                            "To ${formatHour(h)}",
+                            style:
+                                const TextStyle(color: Colors.white),
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (v) => setState(() => _toHour = v!),
+              ),
             ),
 
-            const SizedBox(height: 30),
+            const Spacer(),
 
             SizedBox(
               width: double.infinity,
@@ -158,16 +226,24 @@ class _BookingPageState extends State<BookingPage> {
               child: ElevatedButton(
                 onPressed: _isLoading ? null : bookCourt,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green,
+                  backgroundColor: _accentGreen,
                 ),
                 child: _isLoading
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text("Confirm Booking"),
+                    ? const CircularProgressIndicator(color: Colors.black)
+                    : const Text("Confirm Booking",
+                        style: TextStyle(color: Colors.black)),
               ),
             )
           ],
         ),
       ),
     );
+  }
+
+  String _getDayName(int weekday) {
+    const days = [
+      'Mon','Tue','Wed','Thu','Fri','Sat','Sun'
+    ];
+    return days[(weekday - 1) % 7];
   }
 }
