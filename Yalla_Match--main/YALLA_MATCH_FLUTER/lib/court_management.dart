@@ -1,382 +1,554 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'court_account.dart';
 
-const Color _bgColor = Color(0xFF050505);
-const Color _cardBg = Color(0xFF0F0F0F);
-const Color _accentGreen = Color(0xFF67F9AD);
+const Color bg = Color(0xFF050505);
+const Color card = Color(0xFF0F0F0F);
+const Color green = Color(0xFF67F9AD);
 
 class CourtManagementPage extends StatefulWidget {
   final String ownerId;
 
-  const CourtManagementPage({super.key, required this.ownerId});
+  const CourtManagementPage({
+    super.key,
+    required this.ownerId,
+  });
 
   @override
   State<CourtManagementPage> createState() => _CourtManagementPageState();
 }
 
 class _CourtManagementPageState extends State<CourtManagementPage> {
-  List<dynamic> _courts = [];
-  int _selectedCourt = 0;
+  final String bookingsApi =
+      "https://69f89a14f7044aa0103e21cd.mockapi.io/capbookv";
+  final String courtsApi =
+      "https://689f5fa73fed484cf879fb8e.mockapi.io/Court";
 
-  bool _isLoading = true;
+  List courts = [];
+  List bookings = [];
+  Set<String> blocked = {};
 
-  int _selectedDayIndex = 0;
+  int selectedCourt = 0;
+  int selectedDay = 0;
 
-  int _startHourIndex = 10;
-  int _endHourIndex = 11;
+  bool isLoading = true;
+  bool isClosing = false;
+  String? message;
 
-  final List<DateTime> _days =
-      List.generate(8, (i) => DateTime.now().add(Duration(days: i)));
-  final List<int> _hours = List.generate(24, (i) => i);
+  final days = List.generate(
+    7,
+    (i) => DateTime.now().add(Duration(days: i)),
+  );
 
-  final Set<String> _closedSlots = <String>{};
-
-  String _slotKey(int court, int day, int hour) => '$court|$day|$hour';
+  final List<String> dayNames = [
+    "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"
+  ];
 
   @override
   void initState() {
     super.initState();
-    fetchCourts();
+    load();
   }
 
-  Future<void> fetchCourts() async {
-    final url =
-        Uri.parse("https://689f5fa73fed484cf879fb8e.mockapi.io/Court");
+  Future<void> load() async {
+    setState(() => isLoading = true);
+    try {
+      final res1 = await http.get(Uri.parse(courtsApi));
+      final res2 = await http.get(Uri.parse(bookingsApi));
 
-    final res = await http.get(url);
-    final data = jsonDecode(res.body);
+      final allCourts = jsonDecode(res1.body) as List;
+      final allBookings = jsonDecode(res2.body) as List;
 
-    final myCourts =
-        data.where((c) => c["OnwerID"] == widget.ownerId).toList();
+      setState(() {
+        courts = allCourts
+            .where((c) => c["OnwerID"] == widget.ownerId)
+            .toList();
+        bookings = allBookings;
+        isLoading = false;
+        _rebuildBlocked();
+      });
+    } catch (e) {
+      setState(() => isLoading = false);
+    }
+  }
 
-    setState(() {
-      _courts = myCourts;
-      _isLoading = false;
-    });
+  void _rebuildBlocked() {
+    if (courts.isEmpty) return;
+    final courtId = courts[selectedCourt]["id"].toString();
+    blocked.clear();
+
+    for (var b in bookings) {
+      if (b["CourtId"].toString() == courtId) {
+        if (b["Status"] == "booked" || b["Status"] == "closed") {
+          int f = int.tryParse(b["From"].toString()) ?? 0;
+          int t = int.tryParse(b["To"].toString()) ?? 0;
+          String d = b["Date"];
+          for (int i = f; i <= t; i++) {
+            blocked.add("$d|$i");
+          }
+        }
+      }
+    }
+  }
+
+  String getDate(int dayIndex) {
+    return days[dayIndex].toString().split(" ")[0];
+  }
+
+  bool isBlockedHour(String date, int hour) {
+    return blocked.contains("$date|$hour");
   }
 
   String formatHour(int h) {
-    if (h == 0) return "12am";
-    if (h < 12) return "${h}am";
-    if (h == 12) return "12pm";
-    return "${h - 12}pm";
+    final suffix = h >= 12 ? "PM" : "AM";
+    final hour = h % 12 == 0 ? 12 : h % 12;
+    return "$hour:00 $suffix";
   }
 
-  Future<void> _closeSelectedSlot() async {
-    final court = _courts[_selectedCourt];
-
-    final date = _days[_selectedDayIndex]
-        .toIso8601String()
-        .split("T")[0];
-
-    final url = Uri.parse(
-        "https://69c6ab21f272266f3eacf480.mockapi.io/bookCourt");
-
-    await http.post(url,
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({
-          "UserId": null,
-          "CourtId": court["id"],
-          "Date": date,
-          "Hour_From": formatHour(_startHourIndex),
-          "Hour_To": formatHour(_endHourIndex + 1),
-          "Status": "booked",
-          "Price": court["price"],
-        }));
-
-    setState(() {
-      for (int i = _startHourIndex; i <= _endHourIndex; i++) {
-        _closedSlots.add(
-            _slotKey(_selectedCourt, _selectedDayIndex, i));
-      }
-    });
+  // إحصائيات للداشبورد
+  int get totalBookings {
+    if (courts.isEmpty) return 0;
+    final courtId = courts[selectedCourt]["id"].toString();
+    return bookings
+        .where((b) =>
+            b["CourtId"].toString() == courtId &&
+            b["Status"] == "booked")
+        .length;
   }
 
-  Future<void> _reopenSlot() async {
-    final court = _courts[_selectedCourt];
+  int get closedSlots {
+    if (courts.isEmpty) return 0;
+    final courtId = courts[selectedCourt]["id"].toString();
+    return bookings
+        .where((b) =>
+            b["CourtId"].toString() == courtId &&
+            b["Status"] == "closed")
+        .length;
+  }
 
-    final date = _days[_selectedDayIndex]
-        .toIso8601String()
-        .split("T")[0];
+  double get totalRevenue {
+    if (courts.isEmpty) return 0;
+    final courtId = courts[selectedCourt]["id"].toString();
+    return bookings
+        .where((b) =>
+            b["CourtId"].toString() == courtId &&
+            b["Status"] == "booked")
+        .fold(
+            0.0,
+            (sum, b) =>
+                sum + (double.tryParse(b["Price"].toString()) ?? 0));
+  }
 
-    final url = Uri.parse(
-        "https://69c6ab21f272266f3eacf480.mockapi.io/bookCourt");
+  Future<void> closeSlot(int hour) async {
+    final court = courts[selectedCourt];
+    final date = getDate(selectedDay);
 
-    final res = await http.get(url);
-    final data = jsonDecode(res.body);
-
-    for (var booking in data) {
-      if (booking["CourtId"] == court["id"] &&
-          booking["Date"] == date) {
-        await http.delete(Uri.parse("$url/${booking["id"]}"));
-      }
+    if (isBlockedHour(date, hour)) {
+      setState(() => message = "This slot is already booked or closed.");
+      return;
     }
 
     setState(() {
-      for (int i = _startHourIndex; i <= _endHourIndex; i++) {
-        _closedSlots.remove(
-            _slotKey(_selectedCourt, _selectedDayIndex, i));
-      }
+      isClosing = true;
+      message = null;
     });
-  }
 
-  bool _isClosed(int court, int day, int hour) =>
-      _closedSlots.contains(_slotKey(court, day, hour));
+    try {
+      await http.post(
+        Uri.parse(bookingsApi),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "UserId": "ADMIN",
+          "CourtId": court["id"].toString(),
+          "From": hour.toString(),
+          "To": hour.toString(),
+          "Date": date,
+          "Status": "closed",
+          "Price": court["price"].toString(),
+        }),
+      );
+
+      setState(() {
+        message = "Slot ${formatHour(hour)} closed ✅";
+        isClosing = false;
+      });
+
+      await load();
+    } catch (e) {
+      setState(() {
+        message = "Failed to close slot. Try again.";
+        isClosing = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
+    if (isLoading) {
       return const Scaffold(
-        backgroundColor: _bgColor,
-        body: Center(child: CircularProgressIndicator()),
+        backgroundColor: bg,
+        body: Center(child: CircularProgressIndicator(color: green)),
       );
     }
 
-    if (_courts.isEmpty) {
+    if (courts.isEmpty) {
       return const Scaffold(
-        backgroundColor: _bgColor,
+        backgroundColor: bg,
         body: Center(
-          child: Text("No Courts Found",
+          child: Text("No courts found for this owner.",
               style: TextStyle(color: Colors.white)),
         ),
       );
     }
 
+    final date = getDate(selectedDay);
+
     return Scaffold(
-      backgroundColor: _bgColor,
+      backgroundColor: bg,
       appBar: AppBar(
-        backgroundColor: _bgColor,
-        title: const Text('Court Management',
-            style: TextStyle(color: Colors.white)),
+        backgroundColor: bg,
+        title: const Text(
+          "Admin Panel",
+          style: TextStyle(color: Colors.white),
+        ),
+        iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
-            onPressed: () {
-              Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => CourtAccountPage(
-                      courtName:
-                          _courts[_selectedCourt]['Name'])));
-            },
-            icon: const Icon(Icons.account_circle,
-                color: Colors.white),
-          ),
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            onPressed: load,
+          )
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Center Name',
-                style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white)),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── Court Selector ──
+          Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: DropdownButtonFormField<int>(
+              value: selectedCourt,
+              dropdownColor: card,
+              decoration: InputDecoration(
+                labelText: "Select Court",
+                labelStyle: const TextStyle(color: Colors.white60),
+                filled: true,
+                fillColor: card,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              style: const TextStyle(color: Colors.white),
+              items: List.generate(
+                courts.length,
+                (i) => DropdownMenuItem(
+                  value: i,
+                  child: Text(courts[i]["Name"] ?? "Court $i"),
+                ),
+              ),
+              onChanged: (v) {
+                setState(() {
+                  selectedCourt = v!;
+                  message = null;
+                  _rebuildBlocked();
+                });
+              },
+            ),
+          ),
 
-            const SizedBox(height: 12),
+          // ── Dashboard ──
+          Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
+              children: [
+                _dashCard("Bookings", totalBookings.toString(),
+                    Colors.blue.shade400),
+                const SizedBox(width: 10),
+                _dashCard(
+                    "Closed Slots", closedSlots.toString(), Colors.orange),
+                const SizedBox(width: 10),
+                _dashCard("Revenue",
+                    "${totalRevenue.toStringAsFixed(0)} EGP", green),
+              ],
+            ),
+          ),
 
-            Container(
+          // ── Day Selector ──
+          const Padding(
+            padding: EdgeInsets.only(left: 16, top: 10, bottom: 4),
+            child: Text(
+              "Select Day",
+              style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15),
+            ),
+          ),
+          SizedBox(
+            height: 72,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                  color: _cardBg,
-                  borderRadius: BorderRadius.circular(12)),
-              child: DropdownButton<int>(
-                dropdownColor: _cardBg,
-                value: _selectedCourt,
-                isExpanded: true,
-                underline: const SizedBox.shrink(),
-                items: List.generate(
-                  _courts.length,
-                  (i) => DropdownMenuItem(
-                    value: i,
-                    child: Text(
-                      _courts[i]['Name'],
-                      style:
-                          const TextStyle(color: Colors.white),
+              itemCount: days.length,
+              itemBuilder: (c, i) {
+                final sel = i == selectedDay;
+                final d = days[i];
+                return GestureDetector(
+                  onTap: () => setState(() {
+                    selectedDay = i;
+                    message = null;
+                    _rebuildBlocked();
+                  }),
+                  child: Container(
+                    width: 60,
+                    margin: const EdgeInsets.symmetric(
+                        horizontal: 4, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: sel ? green : card,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          dayNames[d.weekday % 7],
+                          style: TextStyle(
+                            color: sel ? Colors.black : Colors.white60,
+                            fontSize: 11,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          d.day.toString(),
+                          style: TextStyle(
+                            color: sel ? Colors.black : Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                onChanged: (v) =>
-                    setState(() => _selectedCourt = v ?? 0),
-              ),
+                );
+              },
             ),
+          ),
 
-            const SizedBox(height: 20),
+          // ── Hours Label + Legend ──
+          const Padding(
+            padding: EdgeInsets.only(left: 16, top: 10, bottom: 4),
+            child: Text(
+              "Hours  (tap to close a slot)",
+              style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 16, bottom: 8),
+            child: Row(
+              children: [
+                _legend(Colors.red.shade700, "Booked"),
+                const SizedBox(width: 12),
+                _legend(Colors.orange.shade700, "Closed by admin"),
+                const SizedBox(width: 12),
+                _legend(green, "Available"),
+              ],
+            ),
+          ),
 
-            const Text('Days',
-                style: TextStyle(
-                    color: Colors.grey,
-                    fontWeight: FontWeight.bold)),
+          // ── Hours Grid ──
+          Expanded(
+            child: GridView.builder(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              itemCount: 24,
+              gridDelegate:
+                  const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                childAspectRatio: 3.2,
+                crossAxisSpacing: 6,
+                mainAxisSpacing: 6,
+              ),
+              itemBuilder: (c, i) {
+                // تحقق بالتفصيل عشان نميز booked من closed
+                final bookedEntry = _getSlotStatus(date, i);
+                final status = bookedEntry; // "booked" | "closed" | "free"
 
-            const SizedBox(height: 12),
+                Color cellColor;
+                if (status == "booked") {
+                  cellColor = Colors.red.shade700;
+                } else if (status == "closed") {
+                  cellColor = Colors.orange.shade700;
+                } else {
+                  cellColor = green;
+                }
 
-            SizedBox(
-              height: 90,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: _days.length,
-                itemBuilder: (context, index) {
-                  final date = _days[index];
-                  final isSelected =
-                      _selectedDayIndex == index;
-
-                  return GestureDetector(
-                    onTap: () =>
-                        setState(() => _selectedDayIndex = index),
-                    child: AnimatedContainer(
-                      duration:
-                          const Duration(milliseconds: 200),
-                      width: 70,
-                      margin: const EdgeInsets.symmetric(
-                          horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? _accentGreen
-                            : _cardBg,
-                        borderRadius:
-                            BorderRadius.circular(14),
-                      ),
+                return GestureDetector(
+                  onTap: status != "free"
+                      ? null
+                      : () => _confirmClose(i),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: cellColor,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Center(
                       child: Column(
-                        mainAxisAlignment:
-                            MainAxisAlignment.center,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(_getDayName(date.weekday),
-                              style: TextStyle(
-                                  color: isSelected
-                                      ? Colors.black
-                                      : Colors.grey)),
-                          const SizedBox(height: 8),
-                          Text(date.day.toString(),
-                              style: TextStyle(
-                                  color: isSelected
-                                      ? Colors.black
-                                      : Colors.white)),
+                          Text(
+                            formatHour(i),
+                            style: TextStyle(
+                              color: status == "free"
+                                  ? Colors.black
+                                  : Colors.white70,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (status == "booked")
+                            const Text("●",
+                                style: TextStyle(
+                                    color: Colors.white70, fontSize: 8)),
+                          if (status == "closed")
+                            const Icon(Icons.lock,
+                                size: 10, color: Colors.white70),
                         ],
                       ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
+          ),
 
-            const SizedBox(height: 20),
-
-            const Text('Hours',
+          // ── Message ──
+          if (message != null)
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Text(
+                message!,
                 style: TextStyle(
-                    color: Colors.grey,
-                    fontWeight: FontWeight.bold)),
-
-            const SizedBox(height: 12),
-
-            SizedBox(
-              height: 90,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: _hours.length,
-                itemBuilder: (context, index) {
-                  final hour = _hours[index];
-
-                  final isInRange =
-                      index >= _startHourIndex &&
-                          index <= _endHourIndex;
-
-                  final closed = _isClosed(
-                      _selectedCourt,
-                      _selectedDayIndex,
-                      index);
-
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (_startHourIndex ==
-                            _endHourIndex) {
-                          _endHourIndex = index;
-                        } else {
-                          _startHourIndex = index;
-                          _endHourIndex = index;
-                        }
-
-                        if (_startHourIndex >
-                            _endHourIndex) {
-                          final temp = _startHourIndex;
-                          _startHourIndex =
-                              _endHourIndex;
-                          _endHourIndex = temp;
-                        }
-                      });
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(
-                          milliseconds: 200),
-                      width: 80,
-                      margin: const EdgeInsets.symmetric(
-                          horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: closed
-                            ? Colors.red
-                            : (isInRange
-                                ? _accentGreen
-                                : _cardBg),
-                        borderRadius:
-                            BorderRadius.circular(14),
-                      ),
-                      child: Center(
-                        child: Text(
-                          '${hour.toString().padLeft(2, '0')}:00',
-                          style: TextStyle(
-                              color: isInRange
-                                  ? Colors.black
-                                  : Colors.white),
-                        ),
-                      ),
-                    ),
-                  );
-                },
+                  color:
+                      message!.contains("✅") ? green : Colors.redAccent,
+                  fontSize: 13,
+                ),
               ),
             ),
 
-            const SizedBox(height: 18),
-
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _closeSelectedSlot,
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red),
-                    child: const Text('Close Slot'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _reopenSlot,
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: _accentGreen),
-                    child: const Text('Reopen Slot',
-                        style: TextStyle(
-                            color: Colors.black)),
-                  ),
-                ),
-              ],
+          if (isClosing)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Center(
+                  child: CircularProgressIndicator(color: green)),
             ),
+
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  /// بيرجع status الساعة: "booked" | "closed" | "free"
+  String _getSlotStatus(String date, int hour) {
+    if (courts.isEmpty) return "free";
+    final courtId = courts[selectedCourt]["id"].toString();
+
+    for (var b in bookings) {
+      if (b["CourtId"].toString() == courtId) {
+        int f = int.tryParse(b["From"].toString()) ?? -1;
+        int t = int.tryParse(b["To"].toString()) ?? -1;
+        String d = b["Date"];
+        if (d == date && hour >= f && hour <= t) {
+          if (b["Status"] == "booked") return "booked";
+          if (b["Status"] == "closed") return "closed";
+        }
+      }
+    }
+    return "free";
+  }
+
+  void _confirmClose(int hour) {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: card,
+        title: const Text("Close Slot",
+            style: TextStyle(color: Colors.white)),
+        content: Text(
+          "Close ${formatHour(hour)} on ${getDate(selectedDay)}?",
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel",
+                style: TextStyle(color: Colors.white60)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange),
+            onPressed: () {
+              Navigator.pop(context);
+              closeSlot(hour);
+            },
+            child: const Text("Close Slot",
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dashCard(String label, String value, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(
+          color: card,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color.withOpacity(0.4), width: 1),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                  color: color,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(label,
+                style:
+                    const TextStyle(color: Colors.white60, fontSize: 11)),
           ],
         ),
       ),
     );
   }
 
-  String _getDayName(int weekday) {
-    const days = [
-      'Mon',
-      'Tue',
-      'Wed',
-      'Thu',
-      'Fri',
-      'Sat',
-      'Sun'
-    ];
-    return days[(weekday - 1) % 7];
+  Widget _legend(Color color, String label) {
+    return Row(
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(label,
+            style:
+                const TextStyle(color: Colors.white60, fontSize: 11)),
+      ],
+    );
   }
 }

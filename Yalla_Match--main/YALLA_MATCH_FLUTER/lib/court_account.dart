@@ -1,63 +1,94 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'main.dart';
 
 const Color _bgColor = Color(0xFF050505);
 const Color _cardBg = Color(0xFF0F0F0F);
 const Color _accentGreen = Color(0xFF67F9AD);
 
-class CourtAccountPage extends StatelessWidget {
+class CourtAccountPage extends StatefulWidget {
   final String courtName;
-  final String ownerName;
-  final String ownerEmail;
-  final String ownerPhone;
+  final String ownerId;
 
   const CourtAccountPage({
     super.key,
     required this.courtName,
-    this.ownerName = 'Court Owner',
-    this.ownerEmail = 'owner@example.com',
-    this.ownerPhone = '+201234567890',
+    required this.ownerId,
   });
 
   @override
+  State<CourtAccountPage> createState() => _CourtAccountPageState();
+}
+
+class _CourtAccountPageState extends State<CourtAccountPage> {
+  String name = "";
+  String email = "";
+  String phone = "";
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchOwner();
+  }
+
+  Future<void> fetchOwner() async {
+    final url = Uri.parse(
+        "https://689f5fa73fed484cf879fb8e.mockapi.io/user");
+
+    final res = await http.get(url);
+    final data = jsonDecode(res.body);
+
+    final user = data.firstWhere(
+        (u) => u["id"] == widget.ownerId,
+        orElse: () => null);
+
+    if (user != null) {
+      setState(() {
+        name = user["Fris_Name"] + " " + user["Last_Name"];
+        email = user["Email"];
+        phone = user["Phone"];
+        loading = false;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-      print("You are in CourtAccountPage for $courtName with owner $ownerName");
+    if (loading) {
+      return const Scaffold(
+        backgroundColor: _bgColor,
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
 
     return Scaffold(
       backgroundColor: _bgColor,
       appBar: AppBar(
         backgroundColor: _bgColor,
-        title: Text('$courtName Account', style: const TextStyle(color: Colors.white)),
-        iconTheme: const IconThemeData(color: Colors.white),
+        title: Text('${widget.courtName} Account',
+            style: const TextStyle(color: Colors.white)),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: _cardBg, borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(
+                color: _cardBg,
+                borderRadius: BorderRadius.circular(12)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(courtName, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                const Text('Court details', style: TextStyle(color: Colors.grey)),
-                const SizedBox(height: 12),
-                Row(
-                  children: const [
-                    Icon(Icons.location_on, color: Colors.white70),
-                    SizedBox(width: 8),
-                    Expanded(child: Text('Sports Center Address, City', style: TextStyle(color: Colors.white70))),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: const [
-                    Icon(Icons.sports_soccer, color: Colors.white70),
-                    SizedBox(width: 8),
-                    Text('Surface: Artificial', style: TextStyle(color: Colors.white70)),
-                  ],
-                ),
+                Text(widget.courtName,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                Text("Owner: $name",
+                    style: const TextStyle(color: Colors.white70)),
               ],
             ),
           ),
@@ -66,49 +97,32 @@ class CourtAccountPage extends StatelessWidget {
 
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: _cardBg, borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(
+                color: _cardBg,
+                borderRadius: BorderRadius.circular(12)),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Owner Account', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.person, color: Colors.white70),
-                  title: Text(ownerName, style: const TextStyle(color: Colors.white)),
-                  subtitle: Text(ownerEmail, style: const TextStyle(color: Colors.grey)),
+                  leading: const Icon(Icons.person,
+                      color: Colors.white70),
+                  title: Text(name,
+                      style: const TextStyle(color: Colors.white)),
+                  subtitle: Text(email,
+                      style: const TextStyle(color: Colors.grey)),
                 ),
-                const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(Icons.phone, color: Colors.white70),
-                    const SizedBox(width: 8),
-                    Text(ownerPhone, style: const TextStyle(color: Colors.white70)),
-                    const Spacer(),
-                    ElevatedButton(
-                      onPressed: () {},
-                      style: ElevatedButton.styleFrom(backgroundColor: _accentGreen, foregroundColor: Colors.black),
-                      child: const Text('Edit Account'),
-                    ),
+                    const Icon(Icons.phone,
+                        color: Colors.white70),
+                    const SizedBox(width: 10),
+                    Text(phone,
+                        style: const TextStyle(color: Colors.white70)),
                   ],
                 ),
               ],
             ),
           ),
         ],
-      ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.all(16),
-        child: ElevatedButton(
-          onPressed: () {
-            Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const LoginPage()),
-              (route) => false,
-            );
-          },
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Log Out', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        ),
       ),
     );
   }
